@@ -65,6 +65,7 @@ F:[['Cuerpo completo A','ss3 pb3 dp3 cf3 el2 cz2 tr2'],['Cuerpo completo B','ss3
 const TIPO={R:'Descanso',U:'Torso',L:'Pierna',F:'Cuerpo completo'},DN=['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'],ORDEN=[1,2,3,4,5,6,0];
 let D={days:[1,3,5],logs:[],draft:null,peso:[],notas:'',inc:{}};
 try{Object.assign(D,JSON.parse(localStorage.gym||'{}'))}catch(e){}
+D.faltas=D.faltas||{};D.extras=D.extras||{};D.inicio=D.inicio||D.logs[0]?.d||new Date(new Date().setHours(0,0,0,0)).toISOString();
 D.logs.forEach(l=>l.tipo={T:'U',P:'L'}[l.tipo]||l.tipo);
 const save=()=>{try{localStorage.gym=JSON.stringify(D)}catch(e){alert('No se pudo guardar')}};
 const $=id=>document.getElementById(id),esc=t=>String(t||'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -74,40 +75,44 @@ const mins=l=>Math.round(l.split(' ').reduce((a,x)=>{const id=x.slice(0,2);retur
 let sel=null,pant='hoy',fin=0;
 const otro=t=>t=='U'?'L':'U';
 
-// El coach: tu semana real (lo que hiciste y lo que faltaste)
+// ===== MOTOR DE LA SEMANA: una sola fuente para Hoy y Mi semana =====
+const K=d=>d.toDateString(),DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+const MUS={U:'Pecho, espalda, hombro, bíceps y tríceps',L:'Cuádriceps, femoral y glúteo',F:'Todo el cuerpo: pierna, pecho, espalda, hombro y brazos'};
 const fecha=i=>{const d=new Date();d.setHours(12,0,0,0);d.setDate(d.getDate()-(d.getDay()+6)%7+i);return d};
-const logDe=d=>D.logs.filter(l=>new Date(l.d).toDateString()==d.toDateString()).at(-1);
-const falta=d=>(D.faltas||{})[d.toDateString()];
-let extra=null;
-const va=d=>(D.days.includes(d.getDay())||extra==d.toDateString())&&!falta(d);
+const hoyI=()=>(new Date().getDay()+6)%7;
+const logDe=d=>D.logs.filter(l=>K(new Date(l.d))==K(d)).at(-1);
+const falta=d=>!!D.faltas[K(d)];
+let extra=null,semVista=null;
+const va=d=>!falta(d)&&(D.days.includes(d.getDay())||!!D.extras[K(d)]||extra==K(d));
+const permitido=(t,a)=>!a||(a!='F'&&t!='F'&&t!=a);
 function turno(prev,manana,c){
   if(prev=='F')return 'R';
   if(prev=='U'||prev=='L')return otro(prev);
   return manana?(c.U<=c.L?'U':'L'):'F';
 }
-function semanaReal(){
-  const c={U:0,L:0},out=[];let prev=logDe(fecha(-1))?.tipo;
-  for(let i=0;i<7;i++){
-    const d=fecha(i),log=logDe(d),pasado=hace(d)>0;
-    let t=log?.tipo;
-    if(!log&&!pasado&&va(d))t=turno(prev,va(fecha(i+1)),c);
-    if(t&&t!='R'){c.U+=t!='L';c.L+=t!='U'}
-    out.push({d,log,t,pasado,n:Math.max(0,c[t=='L'?'L':'U']-1)});prev=t;
+function sim(){
+  const out=[],cs=[],n={U:0,L:0,F:0};
+  D.logs.filter(l=>new Date(l.d)<fecha(0)&&hace(l.d)>hoyI()).forEach(l=>n[l.tipo]++);
+  let prev=logDe(fecha(-1))?.tipo,c;
+  for(let i=0;i<14;i++){
+    if(i%7==0)cs.push(c={U:0,L:0});
+    const d=fecha(i),h=hace(d),log=logDe(d);let estado,t,key;
+    if(log){estado='hecho';t=log.tipo;n[t]++}
+    else if(falta(d))estado='falta';
+    else if(h>0)estado=D.days.includes(d.getDay())&&d>=new Date(D.inicio)?'duda':'libre';
+    else if(!va(d))estado='libre';
+    else{
+      t=turno(prev,va(fecha(i+1)),c);estado=t=='R'?'descanso':'plan';
+      if(estado=='plan'){
+        const dr=D.draft,el=h!=0?null:dr&&K(new Date(dr.f))==K(d)&&Object.keys(dr.v).length?dr.k:D.elegida?.f==K(d)?D.elegida.k:null;
+        if(el&&permitido(el[0],prev)){key=el;t=el[0];n[t]++}else key=t+(n[t]++%S[t].length);
+      }
+    }
+    if(estado=='hecho'||estado=='plan'){c.U+=t!='L';c.L+=t!='U'}
+    out.push({i,d,h,log,estado,t,key,prev});
+    prev=estado=='hecho'||estado=='plan'?t:undefined;
   }
-  return {out,c};
-}
-const permitido=(t,a)=>!a||(a!='F'&&t!='F'&&t!=a);
-function coach(){
-  const hoyD=new Date(),man=new Date();man.setDate(man.getDate()+1);
-  const ayer=logDe(new Date(Date.now()-864e5))?.tipo,{c}=semanaReal();
-  let t=turno(ayer,va(man),c),msg;
-  if(logDe(hoyD)){t='R';msg='Ya entrenaste hoy. Come y descansa. 💪'}
-  else if(t=='R')msg='Ayer hiciste cuerpo completo: hoy tus músculos se recuperan.';
-  else if(falta(hoyD)){t='R';msg='Anotado: hoy no vas. Tu semana ya se reacomodó.'}
-  else if(ayer)msg=`Ayer hiciste ${TIPO[ayer].toLowerCase()}: hoy ${TIPO[t].toLowerCase()}, sin repetir músculo.`;
-  else if(va(man))msg=`Mañana también vas: hoy ${TIPO[t].toLowerCase()} y mañana lo demás.`;
-  else msg='Descansaste y mañana no vas: hoy cuerpo completo.';
-  return {t,n:t=='R'?0:D.logs.filter(l=>l.tipo==t).length%S[t].length,msg,ayer};
+  return {out,cs};
 }
 // Lo que tocaba según tus días, sin contar faltas
 function plan(){
@@ -115,28 +120,40 @@ function plan(){
     const p=a.at(-1),seguido=p&&(p.d+1)%7==d;
     a.push({d,t:seguido&&p.t!='F'?otro(p.t):D.days.includes((d+1)%7)?'U':'F'});return a},[]);
 }
-function frecuencia(){
-  const {c}=semanaReal();
-  if(c.U>=2&&c.L>=2)return `<div class="ok2">✅ Frecuencia 2: torso ${c.U} y pierna ${c.L} esta semana, si cumples.</div>`;
+function frecuencia(w){
+  const c=sim().cs[w];
+  if(c.U>=2&&c.L>=2)return `<div class="ok2">✅ Frecuencia 2: torso ${c.U} y pierna ${c.L}, si cumples.</div>`;
   let idea='';
-  for(let i=(new Date().getDay()+6)%7;i<7&&!idea;i++){const d=fecha(i);if(va(d)||falta(d)||logDe(d))continue;
-    extra=d.toDateString();const x=semanaReal().c;extra=null;
-    if(x.U>=2&&x.L>=2)idea=` Para lograrla, agrega el ${DIAS[d.getDay()]}.`}
-  return `<div class="s">⚠️ Esta semana NO llegas a frecuencia 2: torso ${c.U}/2, pierna ${c.L}/2.${idea||' Ya no hay un día que lo complete; no lo compenses juntando músculos.'}</div>`;
+  for(let i=w?7:hoyI();i<w*7+7&&!idea;i++){const d=fecha(i);if(va(d)||falta(d)||logDe(d))continue;
+    extra=K(d);const x=sim().cs[w];extra=null;
+    if(x.U>=2&&x.L>=2)idea=` Para lograrla, agrega el ${DIAS[d.getDay()]} ${d.getDate()}.`}
+  return `<div class="s">⚠️ NO llegas a frecuencia 2: torso ${c.U}/2, pierna ${c.L}/2.${idea||' No la compenses juntando músculos en días seguidos.'}</div>`;
 }
-const DIAS=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
-function tira(){
-  return '<div class="wk">'+semanaReal().out.map(x=>{
-    const f=!x.log&&falta(x.d),t=x.t&&x.t!='R'?x.t:'';
-    const txt=f?'✖':t?{U:'Torso',L:'Pierna',F:'Todo'}[t]:x.pasado&&va(x.d)?'?':'💤';
-    return `<div class="${f?'x':t} ${hace(x.d)==0?'hoy':''}">${DN[x.d.getDay()]}<br>${x.log?'✓ ':''}${txt}</div>`}).join('')+'</div>';
+function tira(w){
+  return '<div class="wk">'+sim().out.slice(w*7,w*7+7).map(x=>{
+    const t=x.estado=='hecho'||x.estado=='plan'?x.t:'';
+    const txt=t?(x.log?'✓ ':'')+{U:'Torso',L:'Pierna',F:'Todo'}[t]:{falta:'✖',duda:'?'}[x.estado]||'💤';
+    return `<div class="${x.estado=='falta'?'x':t} ${x.h==0?'hoy':''}">${DN[x.d.getDay()]} ${x.d.getDate()}<br>${txt}</div>`}).join('')+'</div>';
 }
-function marcar(i,fui){
-  const d=fecha(i);D.faltas=D.faltas||{};delete D.faltas[d.toDateString()];
-  if(fui){const t=turno(logDe(fecha(i-1))?.tipo,va(fecha(i+1)),semanaReal().c),k=t=='R'?'F':t;
-    D.logs.push({d:d.toISOString(),nombre:TIPO[k]+' (sin pesos)',tipo:k,sets:{},nota:''});D.logs.sort((a,b)=>new Date(a.d)-new Date(b.d))}
-  else D.faltas[d.toDateString()]=1;
-  D.draft=null;sel=null;save();ver(pant);
+// Acciones: 'no' no voy, 'voy' sí voy, 'fui' ya fui, 'deshacer'
+function marcar(i,a){
+  const d=fecha(i),k=K(d),log=logDe(d);
+  if(a=='fui'){
+    if(hace(d)<0||log)return;
+    const p=logDe(fecha(i-1))?.tipo,s=logDe(fecha(i+1))?.tipo,x=sim().out[i];
+    const t=p&&p!='F'?otro(p):s&&s!='F'?otro(s):x&&x.estado=='plan'?x.t:'F';
+    delete D.faltas[k];
+    D.logs.push({d:d.toISOString(),nombre:TIPO[t]+' (sin pesos)',tipo:t,sets:{},nota:''});D.logs.sort((a,b)=>new Date(a.d)-new Date(b.d));
+  }else if(a=='no'){D.faltas[k]=1;delete D.extras[k]}
+  else if(a=='voy'){delete D.faltas[k];if(!D.days.includes(d.getDay()))D.extras[k]=1}
+  else{delete D.faltas[k];if(log&&!Object.keys(log.sets).length)D.logs.splice(D.logs.indexOf(log),1)}
+  save();ver(pant);
+}
+const boton=(i,a,txt)=>`<button onclick="marcar(${i},'${a}')">${txt}</button> `;
+const vacio=l=>l&&!Object.keys(l.sets).length;
+function elegir(k){
+  if(D.draft&&Object.keys(D.draft.v).length&&!confirm('Se borrará lo que anotaste hoy. ¿Cambiar de sesión?'))return hoy();
+  D.draft=null;D.elegida={f:K(new Date()),k};save();hoy();
 }
 function cambiar(o,n){
   D.swap=D.swap||{};D.draft.sw=D.draft.sw||{};
@@ -158,26 +175,31 @@ function sugerir(id,n){
   return {w:todas(W),txt:`Con ${W} lb, supera tus reps: ${s.map(x=>x[1]).join(', ')}.`};
 }
 
-function ver(p){pant=p;({hoy,semana,hist,datos})[p]();document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id=='n-'+p));scrollTo(0,0)}
+function ver(p){if(p!=pant)semVista=null;pant=p;({hoy,semana,hist,datos})[p]();document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id=='n-'+p));scrollTo(0,0)}
 function hoy(){
-  const c=coach(),now=new Date(),wd=now.getDay(),i=(wd+6)%7,{out}=semanaReal();
-  let key=sel||(D.draft&&D.draft.k&&Object.keys(D.draft.v).length&&hace(D.draft.f)==0?D.draft.k:c.t+c.n);
-  if(c.t!='R'&&!permitido(key[0],c.ayer))key=c.t+c.n;
-  const antes=plan().find(x=>x.d==wd),faltas=out.filter(x=>!x.log&&falta(x.d)).map(x=>DIAS[x.d.getDay()]);
-  const t=c.t=='R'?'R':key[0];
-  let cambio=!antes?'Hoy no estaba en tu plan.':t=='R'?'':antes.t==t?`Sin cambios: es lo planeado para el ${DIAS[wd]}.`:`🔁 Cambió: el ${DIAS[wd]} tocaba ${TIPO[antes.t].toLowerCase()} y ahora toca ${TIPO[t].toLowerCase()}.`;
-  if(faltas.length)cambio+=` Faltaste: ${faltas.join(', ')}.`;
-  const prox=out.find(x=>hace(x.d)<0&&x.t&&x.t!='R');
-  const fecha_=now.toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'});
-  const [nom,lista]=t=='R'?['Descanso 😴','']:S[t][+key[1]];
-  let h=`<div class="hero ${t}"><small style="color:#fff">📅 HOY ${fecha_.toUpperCase()}</small><h1>${nom}</h1><p>${c.msg}</p><p>${cambio}</p>${lista?`<p>⏱️ ~${mins(lista)} min + 10 de calentamiento</p>`:''}</div>${tira()}${frecuencia()}`;
+  const {out}=sim(),i=hoyI(),x=out[i],now=new Date(),wd=now.getDay();
+  const prox=out.find(y=>y.h<0&&y.estado=='plan'),antes=plan().find(p=>p.d==wd);
+  const key=x.estado=='plan'?x.key:null,[nom,lista]=key?S[key[0]][+key[1]]:['',''];
+  const titulo={plan:nom,hecho:'✅ Entrenamiento hecho',falta:'Hoy no vas',libre:'Día libre 😌',descanso:'Descanso 😴'}[x.estado];
+  let msg={plan:`Toca: ${MUS[x.t]}.`+(x.prev?` Ayer fue ${TIPO[x.prev].toLowerCase()}, así que no repites músculo.`:''),
+    hecho:`Hiciste ${TIPO[x.t]?.toLowerCase()}. Come y descansa.`,falta:'Tu semana ya se reacomodó. Si cambias de idea, toca "Sí voy a ir".',
+    libre:'Hoy no está en tus días.',descanso:'Ayer hiciste cuerpo completo: hoy tus músculos se recuperan.'}[x.estado];
+  if(x.estado=='plan')msg+=!antes?' (Día extra, fuera de tu plan.)':antes.t==x.t?' Es lo planeado.':` 🔁 Cambió: tocaba ${TIPO[antes.t].toLowerCase()}.`;
+  const faltas=out.slice(0,i).filter(y=>y.estado=='falta').map(y=>DIAS[y.d.getDay()]);
+  if(faltas.length)msg+=` Faltaste: ${faltas.join(', ')}.`;
+  let h=`<div class="hero ${x.estado=='plan'||x.estado=='hecho'?x.t:'R'}"><small style="color:#fff">📅 HOY ${now.toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'}).toUpperCase()}</small><h1>${titulo}</h1><p>${msg}</p>${lista?`<p>⏱️ ~${mins(lista)} min + 10 de calentamiento</p>`:''}</div>${tira(0)}${frecuencia(0)}`;
   const y=fecha(i-1);
-  if(!logDe(y)&&!falta(y)&&D.days.includes(y.getDay()))h+=`<div class="s">¿Fuiste ayer ${DIAS[y.getDay()]}? <button onclick="marcar(${i-1},1)">✅ Sí</button> <button onclick="marcar(${i-1},0)">❌ No</button></div>`;
-  if(t=='R'){$('m').innerHTML=h+(prox?`<div class="c"><h3>Próxima sesión</h3><p>${dia(prox.d)}: ${TIPO[prox.t]}</p></div>`:'');return}
+  if(!logDe(y)&&!falta(y)&&D.days.includes(y.getDay())&&y>=new Date(D.inicio))h+=`<div class="s">Antes de seguir: ¿fuiste ayer ${DIAS[y.getDay()]}? ${boton(i-1,'fui','✅ Sí')}${boton(i-1,'no','❌ No')}</div>`;
+  if(x.estado!='plan'){
+    if(x.estado=='falta')h+=`<button class="go" onclick="marcar(${i},'voy')">↩️ Sí voy a ir</button>`;
+    if(x.estado=='libre'&&x.prev!='F')h+=`<button class="go" onclick="marcar(${i},'voy')">💪 Voy a entrenar hoy</button>`;
+    if(x.estado=='hecho'&&vacio(x.log))h+=`<button class="w" onclick="marcar(${i},'deshacer')">↩️ Deshacer (no lo he hecho)</button>`;
+    $('m').innerHTML=h+(prox?`<div class="c"><h3>Próxima sesión</h3><p><b>${dia(prox.d)}: ${S[prox.key[0]][+prox.key[1]][0]}</b><br>${MUS[prox.t]}</p></div>`:'');return}
   if(!D.draft||D.draft.k!=key||hace(D.draft.f)>0)D.draft={k:key,f:Date.now(),v:{},nota:''};
   const v=D.draft.v;
-  h+=`<p><label>Cambiar sesión<select onchange="sel=this.value;hoy()">${Object.entries(S).filter(([k])=>permitido(k,c.ayer)).flatMap(([k,a])=>a.map((x,j)=>`<option value="${k+j}" ${k+j==key?'selected':''}>${x[0]}</option>`)).join('')}</select></label></p><button class="w" onclick="marcar(${i},0)">❌ Hoy no voy</button><div class="bar"><i></i></div>`;
-  const usados=lista_(lista).map(x=>x[1]);
+  h+=`<p><label>Cambiar sesión<select onchange="elegir(this.value)">${Object.entries(S).filter(([k])=>permitido(k,x.prev)).flatMap(([k,a])=>a.map((s,j)=>`<option value="${k+j}" ${k+j==key?'selected':''}>${s[0]}</option>`)).join('')}</select></label></p><button class="w" onclick="marcar(${i},'no')">❌ Hoy no voy</button><div class="bar"><i></i></div>`;
+  
+const usados=lista_(lista).map(x=>x[1]);
   for(const [orig,id,n] of lista_(lista)){
     const [en,min,max,,des,un,alt,tip]=E[id],g=sugerir(id,n);
     h+=`<div class="c" style="--m:${['#ff7a59','#60b5ff','#4ade80','#2dd4bf','#ffd60a','#c4a1ff','#ff8cc6'][GR.findIndex(g=>g.includes(orig))]}"><h3>${en}</h3><select aria-label="Cambiar ejercicio" onchange="cambiar('${orig}',this.value)"><option value="${id}">🔄 No quiero este, cambiarlo…</option>${GR.find(g=>g.includes(orig)).filter(a=>a!=id&&!usados.includes(a)).map(a=>`<option value="${a}">${E[a][0]}</option>`).join('')}</select><img data-id="${id}" src="${IMG[id][0]}" alt="${en}: posición inicial y final"><p>${tip}<br><b>${n} series de ${min}–${max} reps</b><br>Esfuerzo: ${'pb ib pc'.includes(id)?'deja 1 rep; al fallo solo con seguros o alguien cuidándote':'última serie al fallo con buena técnica, las demás a 0–1 reps del fallo'}.<br><small>Si está ocupado: ${alt}</small></p><div class="s">${g.txt}</div>`;
@@ -205,19 +227,28 @@ function terminar(){
     for(let j=0;j<n;j++){const r=+d.v[id+j+'r'],w=document.querySelector(`[data-k="${id+j}w"]`).value;
       if(r>0&&w!=='')(sets[id]=sets[id]||[]).push([+w,r])}}
   if(!Object.keys(sets).length)return alert('Anota las reps de al menos una serie.');
-  D.logs=D.logs.filter(l=>hace(l.d)!=0||Object.keys(l.sets).length);delete (D.faltas||{})[new Date().toDateString()];
+  D.logs=D.logs.filter(l=>hace(l.d)!=0||Object.keys(l.sets).length);delete D.faltas[K(new Date())];
   D.logs.push({d:new Date().toISOString(),nombre:nom,tipo:d.k[0],sets,nota:d.nota});D.draft=null;sel=null;save();ver('hist');
 }
-function toggle(d){D.days=D.days.includes(d)?D.days.filter(x=>x!=d):[...D.days,d];sel=null;D.draft=null;save();semana()}
+function toggle(d){D.days=D.days.includes(d)?D.days.filter(x=>x!=d):[...D.days,d];save();semana()}
 function semana(){
-  const {out,c}=semanaReal();
-  let h=`<h1>Mi semana</h1><p>Días que planeas ir:</p><div class="days">${ORDEN.map(d=>`<button class="${D.days.includes(d)?'on':''}" aria-pressed="${D.days.includes(d)}" onclick="toggle(${d})">${DN[d]}</button>`).join('')}</div>${tira()}${frecuencia()}`;
-  out.forEach((x,i)=>{
-    const plan=D.days.includes(x.d.getDay()),f=falta(x.d);
-    if(!plan&&!x.log)return;
-    const estado=x.log?'✅ Fuiste: '+x.log.nombre:f?'❌ No fuiste':x.pasado?'❓ ¿Fuiste?':'📌 '+TIPO[x.t];
-    h+=`<div class="c"><h3>${dia(x.d)}</h3><p>${estado}</p>${x.log?'':`${hace(x.d)>=0?`<button onclick="marcar(${i},1)">✅ Fui</button> `:''}<button onclick="marcar(${i},0)">❌ ${hace(x.d)<0?'No podré':'No fui'}</button>`}</div>`;
-  });
+  const {out}=sim(),i=hoyI();
+  // En fin de semana, si ya no queda nada, se muestra la que viene
+  const w=semVista??(i>=5&&!out.slice(i,7).some(x=>x.estado=='plan')?1:0),dias=out.slice(w*7,w*7+7);
+  let h=`<h1>Mi semana</h1><div class="st">${['Esta semana','La que viene'].map((t,j)=>`<button style="flex:1" class="${j==w?'go':''}" onclick="semVista=${j};semana()">${t}</button>`).join('')}</div><p>Del ${dia(dias[0].d)} al ${dia(dias[6].d)}. Tus días de siempre:</p><div class="days">${ORDEN.map(d=>`<button class="${D.days.includes(d)?'on':''}" aria-pressed="${D.days.includes(d)}" onclick="toggle(${d})">${DN[d]}</button>`).join('')}</div>${tira(w)}${frecuencia(w)}`;
+  if(!D.days.length)h+='<div class="s">Elige al menos un día.</div>';
+  for(const x of dias){
+    if(x.estado=='libre')continue;
+    const t=x.t,s=x.log?null:x.key&&S[x.key[0]][+x.key[1]];
+    const nombre={plan:s?.[0],hecho:x.log?.nombre,falta:'❌ No vas',duda:'❓ Sin registrar',descanso:'😴 Descanso'}[x.estado];
+    let b='';
+    if(x.estado=='plan')b=x.h==0?boton(x.i,'fui','✅ Ya fui')+boton(x.i,'no','❌ No voy'):boton(x.i,'no','❌ No podré');
+    if(x.estado=='duda')b=boton(x.i,'fui','✅ Fui')+boton(x.i,'no','❌ No fui');
+    if(x.estado=='falta')b=boton(x.i,x.h>0?'deshacer':'voy',x.h>0?'↩️ Deshacer':'↩️ Sí voy a ir');
+    if(x.estado=='hecho'&&vacio(x.log))b=boton(x.i,'deshacer','↩️ Deshacer');
+    const musc=x.estado=='plan'||x.estado=='hecho'?`<p><b>💪 ${MUS[t]}</b></p>`:x.estado=='descanso'?'<p>Ayer fue cuerpo completo.</p>':'';
+    h+=`<div class="c"><h3>${x.h==0?'HOY · ':''}${dia(x.d)}</h3><p><b>${x.estado=='hecho'?'✅ ':''}${nombre}</b></p>${musc}${s?`<details><summary>Ver ejercicios</summary><p>${lista_(s[1]).map(([,id,n])=>`${E[id][0]} × ${n}`).join('<br>')}</p></details>`:''}${b}</div>`;
+  }
   $('m').innerHTML=h;
 }
 function hist(){
@@ -238,5 +269,6 @@ setInterval(()=>{cuadro^=1;document.querySelectorAll('img[data-id]').forEach(i=>
 setInterval(()=>{if(!fin)return;const q=Math.ceil((fin-Date.now())/1000),t=$('t');t.style.display='block';
   if(q>0)t.textContent=`⏳ Descansa ${q} s (toca para cerrar)`;else{t.textContent='¡Siguiente serie! 💥';fin=0;navigator.vibrate&&navigator.vibrate([400,200,400])}},500);
 if('serviceWorker' in navigator&&location.protocol!='file:')navigator.serviceWorker.register('sw.js');
-ver('hoy');
+save();ver('hoy');
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&pant!='datos')ver(pant)});
 </script></body></html>
