@@ -204,23 +204,55 @@ function animo(estado){
   const extra=estado=='hecho'?'Ya cumpliste. Ahora cena bien y duerme.':ult&&hace(ult.d)>6?`Llevas ${hace(ult.d)} días sin ir. No pagues nada: solo vuelve.`:FRASES[d%FRASES.length];
   return `<div class="s">${saludo}. ${extra}${estado=='plan'?'<br><button class="w" onclick="$(\'push\').hidden=false">😩 No quiero ir</button><div id="push" hidden><p style="color:#111">🔥 Trato: ve, calienta y haz SOLO el primer ejercicio. Si después quieres irte, te vas sin culpa.<br>1. Ponte la ropa YA.<br>2. Pon tu canción más fuerte.<br>3. Cuenta 5, 4, 3, 2, 1 y levántate.<br>Llevas '+D.logs.length+' entrenamientos registrados. Suma otro.<br>Si estás enfermo o con dolor, descansar es lo correcto.</p></div>':''}</div>`;
 }
-// Alimentación (valores aproximados por porción)
-const COMIDA=[['Huevo (1 pieza)',75,6],['Tortilla de maíz (1)',60,2],['Tortilla de harina (1)',150,4],['Frijoles (1 taza)',240,14],['Arroz (1 taza)',210,4],['Pollo guisado (150 g)',250,38],['Carne de res (150 g)',330,35],['Picadillo (1 taza)',300,20],['Sopa de fideo (1 plato)',220,6],['Caldo de res o pollo (1 plato)',300,22],['Chilaquiles (1 plato)',450,15],['Burrito de frijol (1)',300,10],['Queso (40 g)',130,8],['Leche entera (1 vaso)',150,8],['Yogur (1 vaso)',150,8],['Plátano (1)',105,1],['Avena (1/2 taza seca)',150,5],['Crema de cacahuate (2 cdas)',190,7],['Aguacate (1/2)',160,2],['Atún (1 lata)',130,28],['Pan (1 rebanada)',80,3],['Licuado: leche, plátano, avena y cacahuate',600,21]];
+// ===== COMIDA: meta calculada y platos sin medir =====
 const comidoHoy=()=>D.comida[K(new Date())]||[];
-function comer(n,k,p){if(!n||!(k>0))return;const d=K(new Date());(D.comida[d]=D.comida[d]||[]).push([n,k,p||0]);save();const y=scrollY;comida();scrollTo(0,y)}
+const perfil=()=>Object.assign({sexo:'h',edad:23,alt:180,peso:65,act:1.55,obj:'subir'},D.perfil,D.peso.length?{peso:D.peso.at(-1)[1]}:{});
+function metas(){
+  const q=perfil(),base=10*q.peso+6.25*q.alt-5*q.edad+(q.sexo=='h'?5:-161),gasto=base*q.act;
+  const k=Math.round((gasto*(q.obj=='subir'?1.15:1)+(q.obj=='subir'?D.meta.extra||0:0))/50)*50;
+  return {q,gasto:Math.round(gasto/50)*50,k,p:Math.round(q.peso*1.8)};
+}
+function dato(c,v){
+  const lim={edad:[18,80],alt:[130,220],peso:[35,200],act:[1.2,1.9]}[c];
+  if(lim){v=+v;if(!(v>=lim[0]&&v<=lim[1])){alert(`Escribe un valor entre ${lim[0]} y ${lim[1]}.`+(c=='edad'?' Si eres menor, pide la meta a un médico o nutriólogo.':''));return comida()}}
+  D.perfil=Object.assign(perfil(),{[c]:v});if(c=='peso')D.peso.push([Date.now(),v]);save();repintar();
+}
+// [guisado, kcal, proteína] de un plato normal con arroz y frijoles
+const GUISOS=[['🍗 Pollo',600,38],['🥩 Res o cerdo',700,36],['🍳 Huevo',550,23],['🍲 Caldo con carne',500,30],['🍝 Sopa o sin carne',500,15],['🤷 No sé',600,28]];
+const EXTRAS=[['🥤 Licuado con avena',600,21],['🥛 Vaso de leche',150,8],['🥪 Sándwich',350,18],['🌮 3 tacos',450,24],['🌯 Burrito',300,10],['🍳 1 huevo',75,6],['🍌 Fruta',100,1],['🥣 Yogur',150,8],['🥐 Pan dulce',300,5],['🥤 Refresco',150,0]];
+let plato={g:null,s:1,t:2};
+function repintar(){const y=scrollY;comida();scrollTo(0,y)}
+function comer(n,k,p){if(!n||!(k>0))return;const d=K(new Date());(D.comida[d]=D.comida[d]||[]).push([n,Math.round(k),Math.round(p||0)]);save();repintar()}
+const delPlato=()=>{const [,k,p]=GUISOS[plato.g],f=[.7,1,1.4][plato.s];return [k*f+plato.t*60,p*f+plato.t*1.5]};
+function guardarPlato(){
+  if(plato.g==null)return alert('Toca primero de qué fue el guisado.');
+  const [k,p]=delPlato(),n=`Plato ${['chico','normal','grande'][plato.s]} de ${GUISOS[plato.g][0]} + ${plato.t} tortillas`;
+  plato={g:null,s:1,t:2};comer(n,k,p);
+}
+function consejo(k,p,m){
+  const fk=m.k-k,fp=m.p-p;
+  if(fk<=150&&fp<=10)return '✅ Meta cumplida. Buen trabajo.';
+  let idea=fp>35?'un plato más con guisado, o 3 tacos y un vaso de leche':fk>800?'un plato chico y un licuado':fk>450?'un licuado, o un sándwich con leche':fp>10?'un vaso de leche o 2 huevos':'una fruta con yogur';
+  return `🧠 Te faltan ${Math.max(0,Math.round(fk))} kcal y ${Math.max(0,Math.round(fp))} g de proteína. ${new Date().getHours()<20?'Te conviene':'Antes de dormir prueba'} ${idea}.`;
+}
 function comida(){
-  const hoyC=comidoHoy(),k=hoyC.reduce((a,x)=>a+x[1],0),p=hoyC.reduce((a,x)=>a+x[2],0),m=D.meta,peso=D.peso.at(-1)?.[1]||65;
-  const barraC=(t,v,o,u)=>`<p><b>${t}: ${Math.round(v)} de ${o} ${u}</b> · ${v<o?'faltan '+Math.round(o-v):'¡meta lograda! ✅'}</p><div class="bar" style="position:static"><i style="width:${Math.min(100,v/o*100)}%"></i></div>`;
+  const m=metas(),q=m.q,hoyC=comidoHoy(),k=hoyC.reduce((a,x)=>a+x[1],0),p=hoyC.reduce((a,x)=>a+x[2],0);
+  const barraC=(t,v,o,u)=>`<p><b>${t}: ${Math.round(v)} de ${o} ${u}</b></p><div class="bar" style="position:static"><i style="width:${Math.min(100,v/o*100)}%"></i></div>`;
   const viejo=D.peso.filter(x=>Date.now()-x[0]>=14*864e5).at(-1);
-  const estancado=viejo&&peso-viejo[1]<0.3&&(!m.sube||Date.now()-m.sube>14*864e5);
-  const dias=[...Array(7)].map((_,i)=>{const d=new Date(Date.now()-i*864e5),l=D.comida[K(d)];return l?`${dia(d)}: ${l.reduce((a,x)=>a+x[1],0)} kcal, ${Math.round(l.reduce((a,x)=>a+x[2],0))} g prot.`:''}).filter(Boolean);
-  $('m').innerHTML=`<h1>Comida</h1><div class="c">${barraC('🔥 Calorías',k,m.k,'kcal')}${barraC('🍗 Proteína',p,m.p,'g')}</div>
-  ${estancado?`<div class="s">Tu peso casi no ha subido en 2 semanas. <button onclick="D.meta.k+=150;D.meta.sube=Date.now();save();comida()">Subir meta +150 kcal</button></div>`:''}
-  <div class="c"><h3>Agregar lo que comí</h3>${COMIDA.map(([n,c,pr])=>`<button class="w" style="text-align:left;margin:3px 0;font-weight:400" onclick="comer('${n}',${c},${pr})">＋ ${n}<br><small>${c} kcal · ${pr} g proteína</small></button>`).join('')}</div>
-  <div class="c"><h3>Otra comida</h3><input id="fn" class="w" placeholder="¿Qué comiste?" aria-label="Comida"><div class="st"><input id="fk" type="number" inputmode="numeric" placeholder="kcal" aria-label="Calorías"><input id="fp" type="number" inputmode="numeric" placeholder="prot. g" aria-label="Proteína"></div><button class="go" onclick="comer(esc($('fn').value),+$('fk').value,+$('fp').value)">Agregar</button></div>
-  <div class="c"><h3>Hoy comiste</h3>${hoyC.map((x,j)=>`<p>${x[0]} · ${x[1]} kcal <button aria-label="Quitar" onclick="D.comida[K(new Date())].splice(${j},1);save();comida()">✕</button></p>`).join('')||'<p>Nada anotado todavía.</p>'}</div>
-  <div class="c"><h3>Tu plan (ejemplo)</h3><p><b>Desayuno:</b> 3 huevos, frijoles, 3 tortillas y 1 vaso de leche.<br><b>Comida:</b> guisado con pollo o res, 1 taza de arroz, frijoles y 3 tortillas.<br><b>Antes o después del gym:</b> licuado de leche, plátano, avena y crema de cacahuate.<br><b>Cena:</b> 2 burritos de frijol con queso y 1 yogur.</p><p>Meta: ganar 0.2 a 0.3 kg por semana. Pésate en Datos. Son estimaciones; un nutriólogo puede afinarlas.</p></div>
-  <div class="c"><h3>Últimos días</h3><p>${dias.join('<br>')||'Sin registros.'}</p></div>`;
+  const estancado=q.obj=='subir'&&viejo&&q.peso-viejo[1]<0.3&&(!D.meta.sube||Date.now()-D.meta.sube>14*864e5);
+  const op=(c,l)=>`<select aria-label="${c}" onchange="dato('${c}',this.value)">${l.map(([v,t])=>`<option value="${v}" ${q[c]==v?'selected':''}>${t}</option>`).join('')}</select>`;
+  const num=(c,t)=>`<p>${t}<input class="w" type="number" inputmode="decimal" value="${q[c]}" onchange="dato('${c}',this.value)"></p>`;
+  const elige=(txt,on,js)=>`<button class="${on?'go':''}" style="width:auto;flex:1 0 45%;font-weight:600" onclick="${js};repintar()">${txt}</button>`;
+  $('m').innerHTML=`<h1>Comida</h1><div class="c"><h3>🎯 Tu meta de hoy</h3>${barraC('🔥 Calorías',k,m.k,'kcal')}${barraC('🍗 Proteína',p,m.p,'g')}<div class="s">${consejo(k,p,m)}</div></div>
+  ${estancado?`<div class="s">Tu peso casi no ha subido en 2 semanas. <button onclick="D.meta.extra=(D.meta.extra||0)+150;D.meta.sube=Date.now();save();repintar()">Subir meta +150 kcal</button></div>`:''}
+  <div class="c"><h3>🍽️ ¿Qué te sirvieron?</h3><p>1. El guisado:</p><div style="display:flex;flex-wrap:wrap;gap:6px">${GUISOS.map((g,i)=>elige(g[0],plato.g===i,`plato.g=${i}`)).join('')}</div>
+  <p>2. ¿Qué tan lleno el plato?</p><div class="st">${['Chico','Normal','Grande'].map((t,i)=>elige(t,plato.s==i,`plato.s=${i}`).replace('45%','0')).join('')}</div>
+  <p>3. Tortillas:</p><div class="st"><button aria-label="Menos tortillas" onclick="plato.t=Math.max(0,plato.t-1);repintar()">−</button><b style="flex:1;text-align:center;font-size:24px">${plato.t}</b><button aria-label="Más tortillas" onclick="plato.t++;repintar()">+</button></div>
+  <button class="go" onclick="guardarPlato()">Guardar plato${plato.g==null?'':` (≈${Math.round(delPlato()[0])} kcal)`}</button></div>
+  <div class="c"><h3>➕ Algo extra</h3><div style="display:flex;flex-wrap:wrap;gap:6px">${EXTRAS.map(([n,c,pr])=>elige(n,false,`comer('${n}',${c},${pr})`)).join('')}</div></div>
+  <div class="c"><h3>Hoy comiste</h3>${hoyC.map((x,j)=>`<p>${x[0]} · ≈${x[1]} kcal <button aria-label="Quitar" onclick="D.comida[K(new Date())].splice(${j},1);save();repintar()">✕</button></p>`).join('')||'<p>Nada anotado todavía.</p>'}</div>
+  <div class="c"><h3>🧮 Tus datos</h3>${num('peso','Peso (kg)')}${num('alt','Estatura (cm)')}${num('edad','Edad')}<p>Sexo ${op('sexo',[['h','Hombre'],['m','Mujer']])}</p><p>Tu día normal ${op('act',[[1.4,'Casi todo sentado'],[1.55,'Camino o trabajo de pie + gym'],[1.7,'Trabajo físico + gym']])}</p><p>Objetivo ${op('obj',[['subir','Subir músculo'],['mantener','Mantener peso']])}</p>
+  <p>Gastas cerca de ${m.gasto} kcal al día. Meta: ${m.k} kcal y ${m.p} g de proteína. Son estimaciones: tu peso de cada semana dice si van bien.</p></div>`;
 }
 function ver(p){if(p!=pant)semVista=null;pant=p;({hoy,semana,hist,datos,comida})[p]();document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.id=='n-'+p));scrollTo(0,0)}
 function hoy(){
