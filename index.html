@@ -391,9 +391,9 @@ function hoy(){
   const {out}=sim(),i=hoyI(),x=out[i],now=new Date(),wd=now.getDay();
   const prox=out.find(y=>y.h<0&&y.estado=='plan'),antes=plan().find(p=>p.d==wd);
   const key=x.estado=='plan'?x.key:null,[nom,lista]=key?S[key[0]][+key[1]]:['',''];
-  const titulo={plan:nom,hecho:'✅ Entrenamiento hecho',falta:'Hoy no vas',libre:'Día libre 😌',descanso:'Descanso 😴'}[x.estado];
+  const titulo={plan:nom,hecho:vacio(x.log)?'✅ Marcado como hecho (sin series)':'✅ Entrenamiento hecho',falta:'Hoy no vas',libre:'Día libre 😌',descanso:'Descanso 😴'}[x.estado];
   let msg={plan:`Toca: ${MUS[x.t]}.`+(x.prev?` Ayer fue ${TIPO[x.prev].toLowerCase()}, así que no repites músculo.`:''),
-    hecho:`Hiciste ${TIPO[x.t]?.toLowerCase()}. Come y descansa.`,falta:'Tu semana ya se reacomodó. Si cambias de idea, toca "Sí voy a ir".',
+    hecho:vacio(x.log)?'Marcaste que fuiste, pero sin anotar series, así que no cuentan para tu progreso. Si quieres, anótalas ahora.':`Hiciste ${TIPO[x.t]?.toLowerCase()}. Come y descansa.`,falta:'Tu semana ya se reacomodó. Si cambias de idea, toca "Sí voy a ir".',
     libre:'Hoy no está en tus días.',descanso:'Ayer hiciste cuerpo completo: hoy tus músculos se recuperan.'}[x.estado];
   if(x.estado=='plan')msg+=!antes?' (Día extra, fuera de tu plan.)':antes.t==x.t?' Es lo planeado.':` 🔁 Cambió: tocaba ${TIPO[antes.t].toLowerCase()}.`;
   const faltas=out.slice(0,i).filter(y=>y.estado=='falta').map(y=>DIAS[y.d.getDay()]);
@@ -404,7 +404,7 @@ function hoy(){
   if(x.estado!='plan'){
     if(x.estado=='falta')h+=`<button class="go" onclick="marcar(${i},'voy')">↩️ Sí voy a ir</button>`;
     if(x.estado=='libre'&&x.prev!='F')h+=`<button class="go" onclick="marcar(${i},'voy')">💪 Voy a entrenar hoy</button>`;
-    if(x.estado=='hecho'&&vacio(x.log))h+=`<button class="w" onclick="marcar(${i},'deshacer')">↩️ Deshacer (no lo he hecho)</button>`;
+    if(x.estado=='hecho'&&vacio(x.log))h+=`<button class="go" onclick="marcar(${i},'deshacer')">📝 Anotar mis series ahora</button><p>Esto quita la marca de "Fui" y abre tu sesión para registrar el peso y las reps.</p>`;
     $('m').innerHTML=h+(prox?`<div class="c"><h3>Próxima sesión</h3><p><b>${dia(prox.d)}: ${S[prox.key[0]][+prox.key[1]][0]}</b><br>${MUS[prox.t]}</p></div>`:'');return}
   if(!D.draft||D.draft.k!=key||hace(D.draft.f)>0)D.draft={k:key,f:Date.now(),v:{},nota:''};
   const v=D.draft.v;if(corre())pantalla(true);
@@ -473,12 +473,12 @@ function semana(){
     const t=x.t,s=x.log?null:x.key&&S[x.key[0]][+x.key[1]];
     const nombre={plan:s?.[0],hecho:x.log?.nombre,falta:'❌ No vas',duda:'❓ Sin registrar',descanso:'😴 Descanso'}[x.estado];
     let b='';
-    if(x.estado=='plan')b=x.h==0?boton(x.i,'fui','✅ Ya fui')+boton(x.i,'no','❌ No voy'):boton(x.i,'no','❌ No podré');
+    if(x.estado=='plan')b=x.h==0?`<button class="go" onclick="ver('hoy')">▶️ Registrar mis series</button> `+boton(x.i,'fui','✅ Fui, sin anotar series')+boton(x.i,'no','❌ No voy'):boton(x.i,'no','❌ No podré');
     if(x.estado=='duda')b=boton(x.i,'fui','✅ Fui')+boton(x.i,'no','❌ No fui');
     if(x.estado=='falta')b=boton(x.i,x.h>0?'deshacer':'voy',x.h>0?'↩️ Deshacer':'↩️ Sí voy a ir');
     if(x.estado=='hecho'&&vacio(x.log))b=boton(x.i,'deshacer','↩️ Deshacer');
     const musc=x.estado=='plan'||x.estado=='hecho'?`<p><b>💪 ${MUS[t]}</b></p>`:x.estado=='descanso'?'<p>Ayer fue cuerpo completo.</p>':'';
-    h+=`<div class="c"><h3>${x.h==0?'HOY · ':''}${dia(x.d)}</h3><p><b>${x.estado=='hecho'?'✅ ':''}${nombre}</b></p>${musc}${s?`<details><summary>Ver ejercicios</summary><p>${ajustar(lista_(s[1],x.h==0),60).map(([,id,n])=>`${E[id][0]} × ${n}`).join('<br>')}</p></details>`:''}${b}</div>`;
+    h+=`<div class="c"><h3>${x.h==0?'HOY · ':''}${dia(x.d)}</h3><p><b>${x.estado=='hecho'?'✅ ':''}${nombre}</b></p>${musc}${s?`<details><summary>Ver ejercicios</summary><p>${(x.h==0?listaHoy(s[1]):ajustar(lista_(s[1]),60)).map(([,id,n])=>`${E[id][0]} × ${n}`).join('<br>')}</p></details>`:''}${b}</div>`;
   }
   $('m').innerHTML=h;
 }
@@ -540,7 +540,7 @@ function volSemana(w){
   const v={};
   sim().out.slice(w*7,w*7+7).forEach(x=>{
     if(x.log)Object.entries(x.log.sets).forEach(([id,s])=>suma(v,id,s.length));
-    else if(x.estado=='plan')ajustar(lista_(S[x.key[0]][+x.key[1]][1],x.h==0),60).forEach(([,id,n])=>suma(v,id,n));
+    else if(x.estado=='plan')(x.h==0?listaHoy(S[x.key[0]][+x.key[1]][1]):ajustar(lista_(S[x.key[0]][+x.key[1]][1]),60)).forEach(([,id,n])=>suma(v,id,n));
   });
   const falta=MUSCS.filter(m=>(v[m]||0)<10);
   return `<div class="c"><h3>📊 Series de esta semana si cumples</h3><small>Directa = 1 serie, indirecta = ½.</small>${barras(v)}<div class="${falta.length?'s':'ok2'}">${falta.length?`⚠️ No llegas a 10 en: ${falta.join(', ')}. ${D.days.length<3?'Con 2 días no caben; con 3 o 4 sí.':'Revisa si faltaste algún día.'}`:'✅ Todos los músculos llegan a 10 o más.'}</div></div>`;
