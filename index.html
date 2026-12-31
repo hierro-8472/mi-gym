@@ -323,26 +323,8 @@ function calGen(t){
   const v=D.draft.v,l=CAL[t]||[];
   return `<div class="c" style="--m:#ffd60a"><h3>🔥 Calentamiento general (~10 min)</h3><small>Va aparte de tu hora de pesas.</small>${l.map(([n,d],j)=>`<button class="chip ${v['cal'+j]?'ok':''}" onclick="marcaChip('cal${j}',this)"><b>${n}</b><br><small>${d}</small></button>`).join('')}<button style="width:100%;margin-top:6px" onclick="flab='Calentamiento';fpa=0;fdone=0;fin=Date.now()+6e5">⏱️ Cronómetro de 10 min</button></div>`;
 }
-// ===== ¿Cómo llegas hoy? =====
-const EST=[['s','😴 Sueño',['Mal','Normal','Bien']],['e','🔋 Energía',['Baja','Normal','Alta']],['d','💢 Dolor muscular',['Mucho','Poco','Nada']]];
-const estHoy=()=>D.est&&D.est.f==K(new Date())?D.est:null;
-const puntos=e=>(e.s??1)+(e.e??1)+(e.d??1);
-const diaBajo=()=>{const e=estHoy();return !!e&&puntos(e)<=2};
-function ponEst(c,v){
-  const e=estHoy()||(D.est={f:K(new Date())});if(e[c]===v)delete e[c];else e[c]=v;
-  D.estH=(D.estH||[]).filter(x=>x.f!=e.f);if(Object.keys(e).length>1)D.estH.push({f:e.f,p:puntos(e)});D.estH=D.estH.slice(-14);
-  save();hoy();
-}
-// Sesión de hoy: ajustada al tiempo y, si llegas muy cansado, con una serie menos por ejercicio (mínimo 2)
-function listaHoy(l){const a=ajustar(lista_(l,true),tiempo());return diaBajo()?a.map(x=>[x[0],x[1],Math.max(2,x[2]-1)]):a}
-function avisoDescarga(){
-  const h=(D.estH||[]).slice(-3);
-  return h.length==3&&h.every(x=>x.p<=2)?'<div class="s">🛌 Llegaste agotado 3 días seguidos. Haz una semana de descarga: mismos ejercicios, la mitad de series y 10% menos de peso.</div>':'';
-}
-function estCard(){
-  const e=estHoy()||{},bajo=diaBajo(),alto=Object.keys(e).length>=3&&puntos(e)>=5;
-  return `<div class="c" style="--m:#2dd4bf"><h3>🩺 ¿Cómo llegas hoy?</h3>${EST.map(([c,t,o])=>`<p>${t}</p><div class="ef">${o.map((n,v)=>`<button class="${e[c]===v?'on':''}" onclick="ponEst('${c}',${v})">${n}</button>`).join('')}</div>`).join('')}${bajo?'<div class="s">Día bajo: hoy bajé 1 serie a cada ejercicio (mínimo 2). Cuida la técnica y no busques récords.</div>':alto?'<div class="s">Vienes fuerte: aprovecha, ve cerca del fallo en la última serie.</div>':''}</div>`;
-}
+// Sesión de hoy: siempre ajustada al tiempo que elegiste, con las series completas de tu plan
+function listaHoy(l){return ajustar(lista_(l,true),tiempo())}
 function superBtn(a){
   const antes=D.super,p=parear(a);D.super=false;const m0=minsL(a);D.super=true;const m1=minsL(a);D.super=antes;
   if(!p.length)return '';
@@ -433,7 +415,7 @@ function hoy(){
   if(x.estado=='plan')msg+=!antes?' (Día extra, fuera de tu plan.)':antes.t==x.t?' Es lo planeado.':` 🔁 Cambió: tocaba ${TIPO[antes.t].toLowerCase()}.`;
   const faltas=out.slice(0,i).filter(y=>y.estado=='falta').map(y=>DIAS[y.d.getDay()]);
   if(faltas.length)msg+=` Faltaste: ${faltas.join(', ')}.`;
-  let h=`<div class="hero ${x.estado=='plan'||x.estado=='hecho'?x.t:'R'}"><small style="color:#fff">📅 HOY ${now.toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'}).toUpperCase()}</small><h1>${titulo}</h1><p>${msg}</p>${lista?`<p>⏱️ ~${minsL(ajustar(lista_(lista),tiempo()))} min + 10 de calentamiento</p>`:''}</div>${avisoPend()}${avisoPeso()}${avisoDescarga()}${avisoRespaldo()}${animo(x.estado=='hecho'&&vacio(x.log)?'sinseries':x.estado)}${lista?`<div class="c"><h3>⏱️ ¿Cuánto tiempo estarás hoy?</h3><p>Sin contar el calentamiento:</p><div class="st">${[30,45,60,75,90].map(m=>`<button style="flex:1;width:auto;padding:8px 0" class="${m==tiempo()?'go':''}" onclick="D.tiempo={f:K(new Date()),m:${m}};save();hoy()">${m}′</button>`).join('')}</div></div>`:''}${tira(0)}${frecuencia(0)}`;
+  let h=`<div class="hero ${x.estado=='plan'||x.estado=='hecho'?x.t:'R'}"><small style="color:#fff">📅 HOY ${now.toLocaleDateString('es-MX',{weekday:'long',day:'numeric',month:'long'}).toUpperCase()}</small><h1>${titulo}</h1><p>${msg}</p>${lista?`<p>⏱️ ~${minsL(ajustar(lista_(lista),tiempo()))} min + 10 de calentamiento</p>`:''}</div>${avisoPend()}${avisoPeso()}${avisoRespaldo()}${animo(x.estado=='hecho'&&vacio(x.log)?'sinseries':x.estado)}${lista?`<div class="c"><h3>⏱️ ¿Cuánto tiempo estarás hoy?</h3><p>Sin contar el calentamiento:</p><div class="st">${[30,45,60,75,90].map(m=>`<button style="flex:1;width:auto;padding:8px 0" class="${m==tiempo()?'go':''}" onclick="D.tiempo={f:K(new Date()),m:${m}};save();hoy()">${m}′</button>`).join('')}</div></div>`:''}${tira(0)}${frecuencia(0)}`;
   const y=fecha(i-1);
   if(!logDe(y)&&!falta(y)&&D.days.includes(y.getDay())&&y>=new Date(D.inicio))h+=`<div class="s">Antes de seguir: ¿fuiste ayer ${DIAS[y.getDay()]}? ${boton(i-1,'fui','✅ Sí')}${boton(i-1,'no','❌ No')}</div>`;
   if(x.estado!='plan'){
@@ -443,7 +425,7 @@ function hoy(){
     $('m').innerHTML=h+(prox?`<div class="c"><h3>Próxima sesión</h3><p><b>${dia(prox.d)}: ${S[prox.key[0]][+prox.key[1]][0]}</b><br>${MUS[prox.t]}</p></div>`:'');return}
   if(!D.draft||D.draft.k!=key||hace(D.draft.f)>0)D.draft={k:key,f:Date.now(),v:{},nota:''};
   const v=D.draft.v;if(corre())pantalla(true);
-  h+=`<p><label>Cambiar sesión<select onchange="elegir(this.value)">${Object.entries(S).filter(([k])=>permitido(k,x.prev)).flatMap(([k,a])=>a.map((s,j)=>`<option value="${k+j}" ${k+j==key?'selected':''}>${s[0]}</option>`)).join('')}</select></label></p><button class="w" onclick="marcar(${i},'no')">❌ Hoy no voy</button>${D.draft.ini?'':'<button class="go" style="margin-top:8px" onclick="iniciar()">▶️ Iniciar entrenamiento (la pantalla no se apaga)</button>'}<div class="bar"><i></i></div>${superBtn(listaHoy(lista))}${estCard()}${calGen(x.t)}${(D.draft.no||[]).length?`<div class="c"><h3>⏭️ Saltaste hoy</h3>${D.draft.no.map(o=>`<p>${E[o][0]} <button onclick="volver('${o}')">↩️ Volver a ponerlo</button></p>`).join('')}</div>`:''}`;
+  h+=`<p><label>Cambiar sesión<select onchange="elegir(this.value)">${Object.entries(S).filter(([k])=>permitido(k,x.prev)).flatMap(([k,a])=>a.map((s,j)=>`<option value="${k+j}" ${k+j==key?'selected':''}>${s[0]}</option>`)).join('')}</select></label></p><button class="w" onclick="marcar(${i},'no')">❌ Hoy no voy</button>${D.draft.ini?'':'<button class="go" style="margin-top:8px" onclick="iniciar()">▶️ Iniciar entrenamiento (la pantalla no se apaga)</button>'}<div class="bar"><i></i></div>${superBtn(listaHoy(lista))}${calGen(x.t)}${(D.draft.no||[]).length?`<div class="c"><h3>⏭️ Saltaste hoy</h3>${D.draft.no.map(o=>`<p>${E[o][0]} <button onclick="volver('${o}')">↩️ Volver a ponerlo</button></p>`).join('')}</div>`:''}`;
   
 const hoyL0=listaHoy(lista),hoyL=D.super?ordenar(hoyL0):hoyL0,calentados={n:0,m:new Set()},usados=hoyL.map(x=>x[1]),parte={};
   if(D.super)parear(hoyL0).forEach(([i,j])=>{parte[hoyL0[i][1]]=[hoyL0[j][1],'A'];parte[hoyL0[j][1]]=[hoyL0[i][1],'B']});
