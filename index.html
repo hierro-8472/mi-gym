@@ -33,6 +33,7 @@ nav button{min-width:0;font-size:12px}
 .chip{width:100%;text-align:left;font-weight:600;min-height:46px;margin:4px 0;background:#252a39;color:#fff;border:2px solid #3b4358}.chip.ok{background:#14532d;border-color:#4ade80}
 #ses{position:fixed;bottom:74px;left:8px;right:8px;display:none;align-items:center;gap:6px;background:#111e;border:2px solid #4ade80;border-radius:14px;padding:6px 10px;font-weight:800;z-index:5}#ses span{flex:1}#ses button,#t button{min-height:44px;width:48px;padding:0}
 .ef{display:flex;gap:4px;margin:4px 0}.ef button{flex:1;min-height:44px;font-size:13px;padding:4px;background:#252a39;color:#fff;border:2px solid #3b4358}.ef button.on{background:#ffd60a;color:#111;border-color:#ffd60a}
+.ronda{background:#ffffff0a;border:2px solid #6d28d9;border-radius:14px;padding:8px;margin:10px 0}.ronda.ok{border-color:#4ade80}.ronda h4,.c h4{margin:6px 0}.duo{display:grid;grid-template-columns:1fr 1fr;gap:6px}.duo img{width:100%;border-radius:12px;background:#fff}
 </style></head><body>
 <main id="m"></main><div id="ses" role="timer"><span id="sest"></span><button id="sesp" onclick="sesPausa()" aria-label="Pausar o reanudar la sesión">⏸️</button><button onclick="sesStop()" aria-label="Detener el cronómetro de la sesión">⏹️</button></div><div id="t" role="timer"><b id="tt"></b><button id="tp" onclick="tPausa()" aria-label="Pausar o reanudar el descanso">⏸️</button><button onclick="tCancel()" aria-label="Cancelar el descanso">✖</button></div>
 <nav><button id="n-hoy" onclick="ver('hoy')">🏋️<br>Hoy</button><button id="n-semana" onclick="ver('semana')">📅<br>Mi semana</button><button id="n-hist" onclick="ver('hist')">📈<br>Progreso</button><button id="n-datos" onclick="ver('datos')">⚙️<br>Datos</button></nav>
@@ -328,7 +329,7 @@ function listaHoy(l){return ajustar(lista_(l,true),tiempo())}
 function superBtn(a){
   const antes=D.super,p=parear(a);D.super=false;const m0=minsL(a);D.super=true;const m1=minsL(a);D.super=antes;
   if(!p.length)return '';
-  return `<div class="c" style="--m:#8b5cf6"><h3>⚡ Superseries</h3><p>${D.super?'Activadas: alternas ejercicios que no se estorban y ahorras tiempo. Ese tiempo se usa en hombros y brazos.':`Si emparejas ejercicios que no se estorban, ahorras unos ${Math.max(1,m0-m1)} min y la app los usa en hombros y brazos.`}</p><button class="w" onclick="D.super=${!D.super};save();hoy()">${D.super?'Quitar superseries':'Activar superseries'}</button></div>`;
+  return `<div class="c" style="--m:#8b5cf6"><h3>⚡ Superseries</h3><p>${D.super?'Activadas: los ejercicios emparejados aparecen juntos en un solo panel, por rondas (una serie de uno y luego una del otro, sin descansar). Ahorras tiempo y se usa en hombros y brazos.':`Si emparejas ejercicios que no se estorban, ahorras unos ${Math.max(1,m0-m1)} min y la app los usa en hombros y brazos.`}</p><button class="w" onclick="D.super=${!D.super};save();hoy()">${D.super?'Quitar superseries':'Activar superseries'}</button></div>`;
 }
 // Series anotadas en un borrador (solo las que tienen peso y reps)
 function setsDeDraft(d){
@@ -429,12 +430,41 @@ function hoy(){
   
 const hoyL0=listaHoy(lista),hoyL=D.super?ordenar(hoyL0):hoyL0,calentados={n:0,m:new Set()},usados=hoyL.map(x=>x[1]),parte={};
   if(D.super)parear(hoyL0).forEach(([i,j])=>{parte[hoyL0[i][1]]=[hoyL0[j][1],'A'];parte[hoyL0[j][1]]=[hoyL0[i][1],'B']});
+  const colorDe=o=>['#ff7a59','#60b5ff','#4ade80','#2dd4bf','#ffd60a','#c4a1ff','#ff8cc6','#fb923c','#fb923c','#fb923c'][GR.findIndex(g=>g.includes(o))];
+  // Todo lo que va antes de las series de un ejercicio: cambiar, foto, guía, consejos, sugerencia y "no lo haré"
+  const info=(orig,id,n,g,ap,solo)=>{
+    const [en,min,max,,,,alt,tip]=E[id];
+    return `<select aria-label="Cambiar ejercicio" onchange="cambiar('${orig}',this.value)"><option value="${id}">🔄 No quiero este, cambiarlo…</option>${GR.find(g=>g.includes(orig)).filter(a=>a!=id&&!usados.includes(a)&&!D.noTengo.includes(a)).map(a=>`<option value="${a}">${E[a][0]}</option>`).join('')}</select>${solo?`<img data-id="${id}" src="${IMG[id][0]}" alt="${en}: posición inicial y final">`:''}${guia(id)}<p>${GUIA[id]?'':tip+'<br>'}<b>${n} series de ${min}–${max} reps</b><br>Esfuerzo: ${'pb ib pc'.includes(id)?'deja 1 rep; al fallo solo con seguros o alguien cuidándote':'última serie al fallo con buena técnica, las demás a 0–1 reps del fallo'}.<br><small>Si está ocupado: ${alt}</small></p>${solo?`<div class="s">${g.txt}${ultima(id)}</div><small data-lv="${id}"></small>`:''}${ap}<details><summary>🚫 No haré este ejercicio</summary><p>¿Qué quieres hacer?</p><button class="w" onclick="saltar('${orig}','${id}')">⏭️ Saltarlo solo hoy (sus series se reparten)</button><button class="w" style="margin-top:6px" onclick="sinEquipo('${id}')">🏚️ No lo tengo en mi gym (nunca más)</button></details>`;
+  };
+  // Una serie: peso, reps y cómo terminó. Sola lleva su botón ✓; dentro de una superserie el ✓ es de la ronda.
+  const fila=(id,j,g,titulo,des,sola)=>{
+    const k=id+j,un=E[id][5];
+    return `<div class="f ${v[k+'ok']?'ok':''}" data-sk="${k}"><b>${titulo}</b>${[['w',D.inc[id]||E[id][3],g.w[j],un],['r',1,'','reps']].map(([x,p,def,l])=>`<small>${l}</small><div class="st"><button aria-label="Menos ${l}" onclick="paso(this,${-p})">−</button><input type="number" inputmode="decimal" aria-label="${l}" data-k="${k+x}" value="${v[k+x]??def??''}"><button aria-label="Más ${l}" onclick="paso(this,${p})">+</button></div>`).join('')}<small>¿Cómo terminó la serie?</small><div class="ef">${[[0,'🔥 Fallo'],[1,'💪 Sobraron 1–2'],[2,'😌 Sobraron 3+']].map(([e,t])=>`<button class="${v[k+'f']===e?'on':''}" onclick="esf('${k}',${e},this)">${t}</button>`).join('')}</div>${sola?`<button class="go" onclick="hecha('${k}',${des},this)">✓ Serie hecha</button>`:''}</div>`;
+  };
+  const ya=new Set();
   for(const [orig,id,n] of hoyL){
-    const [en,min,max,,des,un,alt,tip]=E[id],g=sugerir(id,n),ap=rampa(id,g,v,calentados);
-    h+=`<div class="c" style="--m:${['#ff7a59','#60b5ff','#4ade80','#2dd4bf','#ffd60a','#c4a1ff','#ff8cc6','#fb923c','#fb923c','#fb923c'][GR.findIndex(g=>g.includes(orig))]}"><h3>${en}</h3><select aria-label="Cambiar ejercicio" onchange="cambiar('${orig}',this.value)"><option value="${id}">🔄 No quiero este, cambiarlo…</option>${GR.find(g=>g.includes(orig)).filter(a=>a!=id&&!usados.includes(a)&&!D.noTengo.includes(a)).map(a=>`<option value="${a}">${E[a][0]}</option>`).join('')}</select><img data-id="${id}" src="${IMG[id][0]}" alt="${en}: posición inicial y final">${guia(id)}<p>${GUIA[id]?'':tip+'<br>'}<b>${n} series de ${min}–${max} reps</b><br>Esfuerzo: ${'pb ib pc'.includes(id)?'deja 1 rep; al fallo solo con seguros o alguien cuidándote':'última serie al fallo con buena técnica, las demás a 0–1 reps del fallo'}.<br><small>Si está ocupado: ${alt}</small></p><div class="s">${g.txt}${ultima(id)}</div><small data-lv="${id}"></small>${parte[id]?`<div class="s" style="background:#6d28d9;color:#fff">⚡ Superserie con ${E[parte[id][0]][0]}: ${parte[id][1]=='A'?'haz una serie y pasa directo al otro ejercicio':'ahora descansa y repite'}.</div>`:''}${ap}<details><summary>🚫 No haré este ejercicio</summary><p>¿Qué quieres hacer?</p><button class="w" onclick="saltar('${orig}','${id}')">⏭️ Saltarlo solo hoy (sus series se reparten)</button><button class="w" style="margin-top:6px" onclick="sinEquipo('${id}')">🏚️ No lo tengo en mi gym (nunca más)</button></details>`;
-    for(let j=0;j<n;j++){const k=id+j;
-      h+=`<div class="f ${v[k+'ok']?'ok':''}"><b>Serie ${j+1}</b>${[['w',D.inc[id]||E[id][3],g.w[j],un],['r',1,'','reps']].map(([x,p,def,l])=>`<small>${l}</small><div class="st"><button aria-label="Menos ${l}" onclick="paso(this,${-p})">−</button><input type="number" inputmode="decimal" aria-label="${l}" data-k="${k+x}" value="${v[k+x]??def??''}"><button aria-label="Más ${l}" onclick="paso(this,${p})">+</button></div>`).join('')}<small>¿Cómo terminó la serie?</small><div class="ef">${[[0,'🔥 Fallo'],[1,'💪 Sobraron 1–2'],[2,'😌 Sobraron 3+']].map(([e,t])=>`<button class="${v[k+'f']===e?'on':''}" onclick="esf('${k}',${e},this)">${t}</button>`).join('')}</div><button class="go" onclick="hecha('${k}',${parte[id]?(parte[id][1]=='A'?15:Math.max(des,E[parte[id][0]][4])):des},this)">✓ Serie hecha</button></div>`}
-    h+='</div>';
+    if(ya.has(id))continue;
+    const g=sugerir(id,n),ap=rampa(id,g,v,calentados),des=E[id][4];
+    const par=D.super&&parte[id]&&parte[id][1]=='A'?hoyL.find(x=>x[1]==parte[id][0]):null;
+    if(!par){
+      h+=`<div class="c" style="--m:${colorDe(orig)}"><h3>${E[id][0]}</h3>${info(orig,id,n,g,ap,true)}`;
+      for(let j=0;j<n;j++)h+=fila(id,j,g,'Serie '+(j+1),des,true);
+      h+='</div>';continue;
+    }
+    // ⚡ Superserie: un solo panel; cada ronda = una serie de A, luego una de B sin descansar
+    const [o2,id2,n2]=par;ya.add(id2);
+    const g2=sugerir(id2,n2),ap2=rampa(id2,g2,v,calentados),rest=Math.max(des,E[id2][4]),rondas=Math.max(n,n2);
+    const nuevo=!(D.gv&&D.gv[id]&&D.gv[id2]);
+    h+=`<div class="c" style="--m:#8b5cf6"><h3>⚡ Superserie: ${E[id][0]} + ${E[id2][0]}</h3>
+      <div class="s" style="background:#6d28d9;color:#fff">Haz 1 serie de <b>${E[id][0]}</b>, pasa directo a 1 serie de <b>${E[id2][0]}</b> sin descansar, y luego descansa ${rest} s. Son ${rondas} rondas.</div>
+      <div class="duo"><img data-id="${id}" src="${IMG[id][0]}" alt="${E[id][0]}"><img data-id="${id2}" src="${IMG[id2][0]}" alt="${E[id2][0]}"></div>
+      <div class="s"><b>${E[id][0]}:</b> ${g.txt}${ultima(id)}<small data-lv="${id}"></small></div>
+      <div class="s"><b>${E[id2][0]}:</b> ${g2.txt}${ultima(id2)}<small data-lv="${id2}"></small></div>`;
+    for(let r=0;r<rondas;r++){
+      const a=r<n,b2=r<n2,hecho=(!a||v[id+r+'ok'])&&(!b2||v[id2+r+'ok']);
+      h+=`<div class="ronda ${hecho?'ok':''}"><h4>Ronda ${r+1} de ${rondas}</h4>${a?fila(id,r,g,E[id][0],des,false):''}${b2?fila(id2,r,g2,E[id2][0],E[id2][4],false):''}<button class="go" onclick="rondaHecha(${rest},this)">${hecho?'↩️ Ronda hecha (toca para deshacer)':'✓ Ronda hecha'}</button></div>`;
+    }
+    h+=`<details ${nuevo?'open':''}><summary>📖 Fotos, guía y cambios de cada ejercicio</summary><h4>${E[id][0]}</h4>${info(orig,id,n,g,ap,false)}<h4>${E[id2][0]}</h4>${info(o2,id2,n2,g2,ap2,false)}</details></div>`;
   }
   $('m').innerHTML=h+`<textarea rows="3" placeholder="Notas de hoy" data-k="nota">${esc(D.draft.nota)}</textarea><p><button class="go" onclick="terminar()">🏁 Terminar entrenamiento</button></p>`;
   barra();
@@ -459,6 +489,18 @@ function liveAjusta(k){
       if(v[key+'ok']||v[key+'m'])continue;const nv=Math.max(0,(+inp.value||0)+delta);inp.value=nv;v[key+'w']=String(nv)}
   }
   const n=document.querySelector(`[data-lv="${id}"]`);if(n)n.textContent=txt;save();
+}
+function rondaHecha(des,b){
+  const c=b.parentElement,rows=[...c.querySelectorAll('.f')],v=D.draft.v;
+  if(rows.every(f=>f.classList.contains('ok'))){
+    rows.forEach(f=>{delete v[f.dataset.sk+'ok'];f.classList.remove('ok')});c.classList.remove('ok');b.textContent='✓ Ronda hecha';save();barra();return;
+  }
+  for(const f of rows){const [w,r]=f.querySelectorAll('input');if(!(+r.value>0)||w.value===''){(w.value===''?w:r).focus();return}}
+  if(!D.draft.ini){D.draft.ini=Date.now();D.draft.seg=D.draft.ini;D.draft.acum=0;pantalla(true)}
+  rows.forEach(f=>{const k=f.dataset.sk,[w,r]=f.querySelectorAll('input');v[k+'w']=w.value;v[k+'r']=r.value;v[k+'ok']=1;f.classList.add('ok')});
+  c.classList.add('ok');b.textContent='↩️ Ronda hecha (toca para deshacer)';
+  fin=Date.now()+des*1000;fpa=0;fdone=0;flab='Descansa';
+  save();barra();rows.forEach(f=>liveAjusta(f.dataset.sk));
 }
 function hecha(k,des,b){
   const f=b.parentElement,[w,r]=f.querySelectorAll('input');
